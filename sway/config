@@ -7,9 +7,18 @@
 # Start the gnome keyring immediately
 exec_always --no-startup-id gnome-keyring-daemon --start --components=secrets
 # Export environment variables
-exec_always --no-startup-id dbus-update-activation-environment \
-  WAYLAND_DISPLAY SWAYSOCK DISPLAY XDG_CURRENT_DESKTOP
+# XDG_CURRENT_DESKTOP must have an explicit value here -- sway does not set it
+# itself, and xdg-desktop-portal needs it to pick its backends.
+exec_always --no-startup-id dbus-update-activation-environment --systemd \
+  WAYLAND_DISPLAY SWAYSOCK DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP=sway
 
+# Activate graphical-session.target. xdg-desktop-portal has
+# Requisite=graphical-session.target, so without this it can never D-Bus
+# activate, and apps that call the portal on startup hang.
+exec_always --no-startup-id systemctl --user start sway-session.target
+
+# Start swaylock at startup
+exec_always --no-startup-id swaylock
 # Set volume to 0 on startup 
 exec_always pactl set-sink-volume @DEFAULT_SINK@ 0%
 exec_always pactl set-sink-mute @DEFAULT_SINK@ 1
@@ -35,13 +44,17 @@ set $rofi_cmd rofi \
 # Shows a combined list of the applications with desktop files and
 # executables from PATH.
 # Run rofi with mode drun. Can see bash aliases! 
-set $menu $rofi_cmd -show combi -combi-modes drun -run-list-command ". ~/.config/rofi/alias.sh" -run-command "/bin/bash -i -c '{cmd}'" -rno #run -modes combi
+set $menu ~/.config/sway/scripts/rofi-launcher $rofi_cmd -show combi -combi-modes drun -show-icons -display-drun "" -run-list-command ". ~/.config/rofi/alias.sh" -run-command "/bin/bash -i -c '{cmd}'" -rno #run -modes combi
+
+mode "rofi-launcher" {
+    bindsym 1 exec ~/.config/sway/scripts/rofi-launcher --passwords
+}
 
 ### Output configuration
 #
 # Default wallpaper (more resolutions are available in /usr/share/backgrounds/sway/)
 # Requires: desktop-backgrounds-compat, swaybg, jxl-pixbuf-loader
-output * bg ~/.config/sway/bg/faf1e8-2560x1600.png fill
+output * bg ~/.config/sway/wallpapers/waterfall.png fill
 #
 # Example configuration:
 #
@@ -49,14 +62,40 @@ output * bg ~/.config/sway/bg/faf1e8-2560x1600.png fill
 #
 # You can get the names of your outputs by running: swaymsg -t get_outputs
 
+output eDP-1 scale 1.7 position 0 1440 res 2560x1600
+output DP-1 scale 1.3 position 2560 0
+
+# Keep a separate numbered workspace bank on each display.
+workspace "laptop:1" output eDP-1
+workspace "laptop:2" output eDP-1
+workspace "laptop:3" output eDP-1
+workspace "laptop:4" output eDP-1
+workspace "laptop:5" output eDP-1
+workspace "laptop:6" output eDP-1
+workspace "laptop:7" output eDP-1
+workspace "laptop:8" output eDP-1
+workspace "laptop:9" output eDP-1
+workspace "laptop:10" output eDP-1
+
+workspace "external:1" output DP-1
+workspace "external:2" output DP-1
+workspace "external:3" output DP-1
+workspace "external:4" output DP-1
+workspace "external:5" output DP-1
+workspace "external:6" output DP-1
+workspace "external:7" output DP-1
+workspace "external:8" output DP-1
+workspace "external:9" output DP-1
+workspace "external:10" output DP-1
+
 ### Idle configuration
 #
 # Example configuration:
 #
-# exec swayidle -w \
-#          timeout 500 'swaylock -f -c 000000' \
-#          timeout 600 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
-#          before-sleep 'swaylock -f -c 000000'
+exec swayidle -w \
+         timeout 500 'swaylock -f -c 000000' \
+         timeout 600 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+         before-sleep 'swaylock -f -c 000000'
 
 # This will lock your screen after 500 seconds of inactivity, then turn off
 # your displays after another 100 seconds, and turn your screens back on when
@@ -77,7 +116,7 @@ output * bg ~/.config/sway/bg/faf1e8-2560x1600.png fill
 # Read `man 5 sway-input` for more information about this section.
 
 input "gpio-key-power" xkb_model "pc105"
-bindsym XF86PowerOff exec seat
+bindsym XF86PowerOff exec swaylock
 
 input "1452:849:Apple_MTP_multi-touch" {
 	# Scrolling up makes the cursor go up
@@ -102,6 +141,16 @@ input "1452:849:Apple_MTP_multi-touch" {
 
     # Start your launcher
     bindsym $mod+d exec $menu
+
+    # Handy. Its own global hotkey uses X11 key grabs, which sway only routes
+    # to XWayland windows, so it never fires under native Wayland, so drive it
+    # from sway instead. Toggle: press once to start, press again to stop and
+    # transcribe. (A --release pair gives hold-to-talk, but a tap then starts
+    # and stops within the same millisecond and captures no audio.)
+    # NOTE: don't use $mod+<letter> here. keyd's [meta] layer rewrites most
+    # Command+<letter> combos to Ctrl+<letter> (see /etc/keyd/default.conf),
+    # so sway never sees them. `grave` is not remapped.
+    bindsym --no-repeat $mod+grave exec handy --toggle-transcription
 
     # Drag floating windows by holding down $mod and left mouse button.
     # Resize them with right mouse button + $mod.
@@ -143,27 +192,52 @@ input "1452:849:Apple_MTP_multi-touch" {
 # Workspaces:
 #
     # Switch to workspace
-    bindsym $mod+1 workspace number 1
-    bindsym $mod+2 workspace number 2
-    bindsym $mod+3 workspace number 3
-    bindsym $mod+4 workspace number 4
-    bindsym $mod+5 workspace number 5
-    bindsym $mod+6 workspace number 6
-    bindsym $mod+7 workspace number 7
-    bindsym $mod+8 workspace number 8
-    bindsym $mod+9 workspace number 9
-    bindsym $mod+0 workspace number 10
+    set $workspace_script ~/.config/sway/scripts/output-workspace
+    
+    bindsym $mod+1 exec $workspace_script switch 1
+    bindsym $mod+2 exec $workspace_script switch 2
+    bindsym $mod+3 exec $workspace_script switch 3
+    bindsym $mod+4 exec $workspace_script switch 4
+    bindsym $mod+5 exec $workspace_script switch 5
+    bindsym $mod+6 exec $workspace_script switch 6
+    bindsym $mod+7 exec $workspace_script switch 7
+    bindsym $mod+8 exec $workspace_script switch 8
+    bindsym $mod+9 exec $workspace_script switch 9
+    bindsym $mod+0 exec $workspace_script switch 10
+
+    # bindsym $mod+1 workspace number 1
+    # bindsym $mod+2 workspace number 2
+    # bindsym $mod+3 workspace number 3
+    # bindsym $mod+4 workspace number 4
+    # bindsym $mod+5 workspace number 5
+    # bindsym $mod+6 workspace number 6
+    # bindsym $mod+7 workspace number 7
+    # bindsym $mod+8 workspace number 8
+    # bindsym $mod+9 workspace number 9
+    # bindsym $mod+0 workspace number 10
+    
+    bindsym $mod+Shift+1 exec $workspace_script move 1
+    bindsym $mod+Shift+2 exec $workspace_script move 2
+    bindsym $mod+Shift+3 exec $workspace_script move 3
+    bindsym $mod+Shift+4 exec $workspace_script move 4
+    bindsym $mod+Shift+5 exec $workspace_script move 5
+    bindsym $mod+Shift+6 exec $workspace_script move 6
+    bindsym $mod+Shift+7 exec $workspace_script move 7
+    bindsym $mod+Shift+8 exec $workspace_script move 8
+    bindsym $mod+Shift+9 exec $workspace_script move 9
+    bindsym $mod+Shift+0 exec $workspace_script move 10
+
     # Move focused container to workspace
-    bindsym $mod+Shift+1 move container to workspace number 1
-    bindsym $mod+Shift+2 move container to workspace number 2
-    bindsym $mod+Shift+3 move container to workspace number 3
-    bindsym $mod+Shift+4 move container to workspace number 4
-    bindsym $mod+Shift+5 move container to workspace number 5
-    bindsym $mod+Shift+6 move container to workspace number 6
-    bindsym $mod+Shift+7 move container to workspace number 7
-    bindsym $mod+Shift+8 move container to workspace number 8
-    bindsym $mod+Shift+9 move container to workspace number 9
-    bindsym $mod+Shift+0 move container to workspace number 10
+    # bindsym $mod+Shift+1 move container to workspace number 1
+    # bindsym $mod+Shift+2 move container to workspace number 2
+    # bindsym $mod+Shift+3 move container to workspace number 3
+    # bindsym $mod+Shift+4 move container to workspace number 4
+    # bindsym $mod+Shift+5 move container to workspace number 5
+    # bindsym $mod+Shift+6 move container to workspace number 6
+    # bindsym $mod+Shift+7 move container to workspace number 7
+    # bindsym $mod+Shift+8 move container to workspace number 8
+    # bindsym $mod+Shift+9 move container to workspace number 9
+    # bindsym $mod+Shift+0 move container to workspace number 10
     # Note: workspaces can have any name you want, not just numbers.
     # We just use 1-10 as the default.
 #
@@ -173,12 +247,12 @@ input "1452:849:Apple_MTP_multi-touch" {
     # $mod+b or $mod+v, for horizontal and vertical splits
     # respectively.
     bindsym $mod+b splith
-    bindsym $mod+v splitv
+    # bindsym $mod+v splitv
 
     # Switch the current container between different layout styles
     # bindsym $mod+s layout stacking
-    bindsym $mod+Tab layout tabbed
-    bindsym $mod+Tab+s layout toggle split
+    bindsym $mod+Tab layout toggle tabbed split
+    # bindsym $mod+Tab+s layout toggle split
 
     # Make the current focus fullscreen
     bindsym $mod+f fullscreen
@@ -209,12 +283,12 @@ input "1452:849:Apple_MTP_multi-touch" {
 mode "resize" {
     # left will shrink the containers width
     # right will grow the containers width
-    # up will shrink the containers height
+    # up will shrink the containers heightMMinimize verbosity by:
     # down will grow the containers height
-    bindsym $left resize shrink width 10px
-    bindsym $down resize grow height 10px
-    bindsym $up resize shrink height 10px
-    bindsym $right resize grow width 10px
+    bindsym $left resize grow width 10px
+    bindsym $down resize shrink height 10px
+    bindsym $up resize grow height 10px
+    bindsym $right resize shrink width 10px
 
     # Ditto, with arrow keys
     bindsym Left resize shrink width 10px
@@ -226,7 +300,7 @@ mode "resize" {
     bindsym Return mode "default"
     bindsym Escape mode "default"
 }
-bindsym $mod+r mode "resize"
+bindsym Alt+r mode "resize"
 
 # Include configs from 3 locations:
 #  - /usr/share/sway/config.d
@@ -254,20 +328,21 @@ include '$(/usr/libexec/sway/layered-include "/usr/share/sway/config.d/*.conf" "
 # Window configurations
 
 # Set window border
-for_window [app_id="^.*"] border pixel 3
-client.focused #d3869b #d3869b #d3869b #d3869b #d3869b
+for_window [app_id="^.*"] border pixel 4
+client.focused #B4BEFE #B4BEFE #B4BEFE #B4BEFE #B4BEFE
 
 # Disable titlebars
 default_border none
 
 # Set gaps
 gaps outer 1
-gaps inner 5
+gaps inner 4
 smart_gaps off
 
 # Volume management
 bindsym XF86AudioLowerVolume exec pactl set-sink-volume @DEFAULT_SINK@ -2.5%
 bindsym XF86AudioRaiseVolume exec pactl set-sink-volume @DEFAULT_SINK@ +2.5%
+bindsym XF86AudioMute exec pactl set-sink-mute @DEFAULT_SINK@ toggle
 
 # Open Firefox
 bindsym $mod+M exec firefox
@@ -293,3 +368,37 @@ bindsym $mod+Ctrl+s scratchpad show
 # 3-finger swipe left/right to change workspaces
 bindgesture swipe:right workspace next
 bindgesture swipe:left workspace prev 
+
+# Set the brightness
+bindsym XF86MonBrightnessDown exec brightnessctl set 1.0%-
+bindsym XF86MonBrightnessUp exec brightnessctl set 1.0%+
+
+exec_always $HOME/.config/waybar/launch.sh
+# Start waybar at startup
+# bar {
+#     swaybar_command waybar
+#     mode invisible
+# }
+
+# Disable the internal display while closed, including while locked.
+# logind handles suspend when no external display is connected.
+bindswitch --locked --reload lid:on output eDP-1 disable; exec wpctl set-mute @DEFAULT_AUDIO_SINK@ 1
+bindswitch --locked --reload lid:off output eDP-1 enable; exec wpctl set-mute @DEFAULT_AUDIO_SINK@ 1
+
+exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway
+
+exec_always autotiling
+exec dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP=sway
+exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway
+
+exec_always /usr/libexec/lxqt-policykit-agent
+exec_always nm-applet
+
+# Start GNOME Keyring Daemon
+exec --no-startup-id gnome-keyring-daemon --start --components=secrets
+exec --no-startup-id gnome-keyring-daemon --start --components=pkcs11,ssh
+
+# Bluetooth applet
+exec_always blueman-applet &
+
+

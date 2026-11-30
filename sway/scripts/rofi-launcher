@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+
+if [[ ${1:-} == "--passwords" ]]; then
+    pkill --exact rofi
+    swaymsg mode default >/dev/null
+
+    if foot --app-id=rbw-unlock --title="Unlock Bitwarden" rbw unlock; then
+        exec rofi-rbw
+    fi
+
+    exit 1
+fi
+
+swaymsg mode rofi-launcher >/dev/null
+trap 'swaymsg mode default >/dev/null' EXIT
+
+"$@"

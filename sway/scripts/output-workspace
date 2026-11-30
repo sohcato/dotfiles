@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+
+action="$1"
+number="$2"
+
+if [[ "$action" != "switch" && "$action" != "move" ]] ||
+    [[ ! "$number" =~ ^([1-9]|10)$ ]]; then
+    exit 2
+fi
+
+output="$(
+    swaymsg -r -t get_workspaces |
+        jq -r '.[] | select(.focused) | .output'
+)"
+
+case "$output" in
+    eDP-1)
+        bank="laptop"
+        target_output="eDP-1"
+        ;;
+    DP-1)
+        bank="external"
+        target_output="DP-1"
+        ;;
+    *)
+        exit 1
+        ;;
+esac
+
+workspace="${bank}:${number}"
+
+case "$action" in
+    switch)
+        # Workspace-output rules only control initial placement. Move an
+        # existing workspace back if it has drifted to the other display.
+        swaymsg "workspace \"${workspace}\"; move workspace to output \"${target_output}\""
+        ;;
+    move)
+        # Repair an existing destination workspace without changing focus.
+        swaymsg "[workspace=\"^${workspace}$\"] move workspace to output \"${target_output}\"" \
+            >/dev/null 2>&1
+        swaymsg "move container to workspace \"${workspace}\""
+        ;;
+esac

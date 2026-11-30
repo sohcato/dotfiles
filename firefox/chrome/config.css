@@ -1,0 +1,22 @@
+/* Fix for horizontal tab string alignment */
+#TabsToolbar::before {
+    margin: -0.75rem .75rem !important; /* Make this less negative (e.g., from -1rem to -0.75rem) to pull it down/up */
+}
+
+/* Fix for vertical tab string alignment (if using side tabs) */
+box#vertical-tabs::before {
+    margin: -1.25rem .4rem !important; /* Adjust default -1.75rem closer to 0 */
+}
+
+box#vertical-tabs::before {
+  transform: translateY(0.20em) !important;
+}
+
+/* Fix for the navbar string alignment if it overlaps */
+#nav-bar::before {
+    margin: -12px 8px !important; /* Adjust default -16px to push/pull the navbar label */
+}
+
+#tabbrowser-tabbox::before {
+  transform: translateY(0.65em) !important;
+}
