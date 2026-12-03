@@ -5,7 +5,8 @@ if [[ ${1:-} == "--passwords" ]]; then
     swaymsg mode default >/dev/null
 
     if foot --app-id=rbw-unlock --title="Unlock Bitwarden" rbw unlock; then
-        exec rofi-rbw
+        # rofi-rbw has no --config flag; it only reads rofi-rbw.rc from XDG config dirs
+        XDG_CONFIG_DIRS="$HOME/.config/rofi:${XDG_CONFIG_DIRS:-/etc/xdg}" exec rofi-rbw
     fi
 
     exit 1
