@@ -16,6 +16,11 @@ window#waybar {
     background-color: #181825;
     border: 2px solid #b4befe;
     padding-left: 6px;
+    color: #ffffff;
+}
+
+window#waybar:backdrop {
+    color: #ffffff;
 }
 
 #battery.warning {
