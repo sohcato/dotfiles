@@ -64,9 +64,23 @@ then
     bind '"\e[B": history-search-forward'
 fi
 
+# Auto-start and reuse a single ssh-agent across terminals
+SSH_ENV="$HOME/.ssh/agent.env"
+
 # Start ssh-agent if not running
-if ! pgrep -u "$USER" ssh-agent > /dev/null; then
-    eval "$(ssh-agent -s)"
+start_agent() {
+    (umask 077; ssh-agent > "${SSH_ENV}")
+    . "${SSH_ENV}" > /dev/null
+}
+
+if [ -f "${SSH_ENV}" ]; then
+    . "${SSH_ENV}" > /dev/null
+    # Check if the recorded PID is still a running ssh-agent process
+    ps -ef | grep "${SSH_AGENT_PID}" | grep ssh-agent$ > /dev/null || {
+        start_agent
+    }
+else
+    start_agent
 fi
 
 # Add key if not already loaded
